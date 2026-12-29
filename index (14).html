@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1b1446">
+<title>Yaari Games</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:radial-gradient(circle at 50% 0,#3b2a8c,#120d33 70%);color:#fff;font-family:system-ui,sans-serif}
+button,input{font:inherit;border:0;border-radius:12px;padding:10px 14px}
+button{background:#ffffff1f;color:#fff;cursor:pointer;font-weight:700}
+button.main{background:linear-gradient(#ffd54a,#ff9f1a);color:#3a2000}
+button:disabled{opacity:.4}
+input{background:#fff;color:#222;width:100%}
+.hide{display:none!important}
+.screen{height:100%;height:100dvh;display:flex;flex-direction:column;padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));max-width:620px;margin:auto}
+.center{justify-content:center;gap:12px;text-align:center;overflow:auto}
+h1{font-size:38px;color:#ffd54a;text-shadow:0 3px #a4500a}
+.row{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cards button{padding:18px 8px;font-size:16px;border:3px solid transparent}
+.cards button.sel{border-color:#ffd54a;background:#ffffff38}
+#code{font-size:30px;letter-spacing:3px;color:#ffd54a;user-select:all}
+#people{display:flex;gap:6px;overflow-x:auto;padding:4px 0;min-height:64px}
+.p{flex:1;min-width:76px;background:#ffffff17;border-radius:12px;padding:4px;text-align:center;font-size:13px;border:3px solid transparent}
+.p.turn{border-color:#ffd54a;box-shadow:0 0 12px #ffd54a}
+.p.speak{background:#1f9d55}
+.p b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p button{padding:2px 7px;font-size:12px;margin:2px 1px}
+.p button.off{background:#c0392b}
+#stage{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+canvas{touch-action:none;max-width:100%;border-radius:14px;box-shadow:0 8px 30px #0008}
+#info{min-height:22px;font-weight:700;text-align:center}
+#dice{display:grid;place-items:center;width:74px;height:74px;font-size:58px;line-height:1;background:#fff;color:#222;padding:0;border-radius:18px}
+#dice.roll{animation:r .5s linear}
+@keyframes r{to{transform:rotate(720deg) scale(1.2)}}
+#bar{display:flex;gap:6px}
+#bar button{flex:1;padding:12px 4px}
+#chatbox{position:fixed;left:0;right:0;bottom:0;height:55%;background:#1b1446f5;border-radius:18px 18px 0 0;display:flex;flex-direction:column;padding:10px;gap:8px;z-index:5;max-width:620px;margin:auto}
+#msgs{flex:1;overflow:auto;text-align:left;overflow-wrap:anywhere}
+#toast{position:fixed;top:40%;left:50%;transform:translateX(-50%);background:#000d;padding:10px 16px;border-radius:12px;z-index:9;text-align:center;max-width:90%}
+#fx{position:fixed;inset:0;width:100%;height:100%;box-shadow:none;border-radius:0;pointer-events:none;z-index:8}
+</style>
+</head>
+<body>
+<div id="home" class="screen center">
+  <h1>🎲 Yaari Games</h1>
+  <p>दोस्तों के साथ खेलो और बातें करो</p>
+  <input id="name" maxlength="14" placeholder="अपना नाम लिखो">
+  <div class="cards" id="games"></div>
+  <button class="main" id="create">नया रूम बनाओ</button>
+  <input id="join" placeholder="रूम कोड डालो" autocapitalize="characters">
+  <button id="joinBtn">रूम में जाओ</button>
+</div>
+
+<div id="room" class="screen hide">
+  <div class="row"><span id="code"></span><button id="share">🔗 लिंक भेजो</button></div>
+  <div id="people"></div>
+  <div id="stage">
+    <div id="info"></div>
+    <canvas id="cv"></canvas>
+    <button id="dice" class="hide">🎲</button>
+    <div class="row"><button class="main hide" id="start">▶ गेम शुरू करो</button><button class="hide" id="lobby">दूसरा गेम</button></div>
+    <div class="cards hide" id="games2"></div>
+  </div>
+  <div id="bar">
+    <button id="mic">🔇 माइक बंद</button>
+    <button id="all">📢 सबको</button>
+    <button id="chatBtn">💬 चैट</button>
+    <button id="full">⛶ फुल</button>
+  </div>
+</div>
+
+<div id="chatbox" class="hide">
+  <div class="row"><b>चैट</b><button id="chatClose">✕</button></div>
+  <div id="msgs"></div>
+  <form id="chatForm" class="row" style="flex-wrap:nowrap"><input id="msg" maxlength="300" placeholder="मैसेज..."><button class="main">भेजो</button></form>
+</div>
+<canvas id="fx"></canvas>
+<div id="toast" class="hide"></div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getDatabase,ref,set,get,push,remove,update,onValue,onChildAdded,onDisconnect,runTransaction,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const DB_URL="https://museaccount-default-rtdb.firebaseio.com/";
+const db=getDatabase(initializeApp({databaseURL:DB_URL}));
+// TURN सर्वर हो तो यहाँ जोड़ो: {urls:"turn:...",username:"...",credential:"..."}
+const ICE=[{urls:["stun:stun.l.google.com:19302","stun:stun.cloudflare.com:3478"]}];
+
+const $=id=>document.getElementById(id);
+const GAMES={ludo:["🎲 लूडो",4],chess:["♟️ शतरंज",2],snake:["🐍 साँप-सीढ़ी",4],arena:["🔫 Battle Arena",4]};
+const COL=["#e53935","#2eaf4a","#f9c01c","#1e88e5"];
+let me=sessionStorage.id||(sessionStorage.id=rand(12)), myName="", code="", key, base="", pick="ludo";
+let players={}, order=[], S=null, peers={}, micOn=false, micTrack=null, talk={}, muted={}, joinedAt=0;
+
+function rand(n){const a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";return [...crypto.getRandomValues(new Uint8Array(n))].map(x=>a[x%32]).join("")}
+function toast(t){const e=$("toast");e.textContent=t;e.classList.remove("hide");clearTimeout(e.t);e.t=setTimeout(()=>e.classList.add("hide"),2800)}
+
+/* ---------- encryption: database को सिर्फ़ scrambled डेटा दिखता है ---------- */
+const te=new TextEncoder(), td=new TextDecoder();
+const b64=u=>{let s="";for(const c of new Uint8Array(u))s+=String.fromCharCode(c);return btoa(s)};
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function makeKeys(c){
+  const m=await crypto.subtle.importKey("raw",te.encode(c),"PBKDF2",false,["deriveBits"]);
+  const bits=new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",salt:te.encode("yaari-v1"),iterations:250000,hash:"SHA-256"},m,512));
+  key=await crypto.subtle.importKey("raw",bits.slice(0,32),"AES-GCM",false,["encrypt","decrypt"]);
+  base="yaari/"+[...bits.slice(32,48)].map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+async function enc(o){const iv=crypto.getRandomValues(new Uint8Array(12));return b64(iv)+"."+b64(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,te.encode(JSON.stringify(o))))}
+async function dec(s){try{const [i,d]=s.split(".");return JSON.parse(td.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(i)},key,unb64(d))))}catch{return null}}
+const R=p=>ref(db,base+"/"+p);
+const dbErr=e=>{console.error(e);toast("Database ने मना किया। Firebase में Rules चेक करो।")};
+
+/* ---------- home ---------- */
+function gameCards(el,onPick){el.innerHTML="";for(const [k,[n]] of Object.entries(GAMES)){const b=document.createElement("button");b.textContent=n;b.className=k===pick?"sel":"";b.onclick=()=>{pick=k;[...el.children].forEach(c=>c.className="");b.className="sel";onPick&&onPick()};el.append(b)}}
+gameCards($("games"));
+$("name").value=localStorage.yname||"";
+const hashCode=new URLSearchParams(location.hash.slice(1)).get("room");
+if(hashCode){$("join").value=hashCode;$("create").classList.add("hide");$("games").classList.add("hide");$("joinBtn").className="main"}
+$("create").onclick=()=>enter(rand(8),true);
+$("joinBtn").onclick=()=>enter($("join").value.toUpperCase().replace(/[^A-Z0-9]/g,""),false);
+
+function goFull(){const d=document.documentElement;if(!document.fullscreenElement)(d.requestFullscreen||d.webkitRequestFullscreen)?.call(d)?.catch?.(()=>{})}
+$("full").onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?goFull():toast("इस फ़ोन पर: Share → Add to Home Screen करके खोलो");
+
+async function enter(c,creating){
+  myName=$("name").value.trim();
+  if(!myName)return toast("पहले नाम लिखो");
+  if(c.length!==8)return toast("रूम कोड 8 अक्षर का होता है");
+  goFull(); audioCtx();
+  $("create").disabled=$("joinBtn").disabled=true;
+  try{
+    localStorage.yname=myName; code=c; await makeKeys(c);
+    const cur=(await get(R("players"))).val()||{};
+    if(!creating&&!(await get(R("state"))).exists())throw "यह रूम नहीं मिला";
+    if(!cur[me]&&Object.keys(cur).length>=4)throw "रूम भर गया है (4 लोग)";
+    if(creating)await set(R("state"),await enc({game:pick,phase:"lobby"}));
+    joinedAt=cur[me]?.t||serverTimestamp();
+    await onDisconnect(R("players/"+me)).remove();
+    await set(R("players/"+me),{n:await enc(myName),t:joinedAt});
+    await remove(R("signal/"+me));
+    await onDisconnect(R("signal/"+me)).remove();
+  }catch(e){$("create").disabled=$("joinBtn").disabled=false;return typeof e==="string"?toast(e):dbErr(e)}
+  history.replaceState(null,"","#room="+code);
+  $("home").classList.add("hide");$("room").classList.remove("hide");$("code").textContent=code;
+  listen();
+}
+
+$("share").onclick=async()=>{const url=location.href.split("#")[0]+"#room="+code;
+  try{if(navigator.share)await navigator.share({title:"Yaari Games",text:"आओ खेलें! रूम कोड: "+code,url});else{await navigator.clipboard.writeText(url);toast("लिंक कॉपी हो गया")}}catch{}};
+
+/* ---------- room sync ---------- */
+const isHost=()=>order[0]===me;
+function listen(){
+  let chain=Promise.resolve();
+  onValue(R("players"),snap=>{chain=chain.then(async()=>{
+    const v=snap.val()||{};
+    if(!v[me]){ // network लौटने पर दोबारा जुड़ो
+      await onDisconnect(R("players/"+me)).remove();
+      return set(R("players/"+me),{n:await enc(myName),t:joinedAt});
+    }
+    const next={};for(const id in v){const n=await dec(v[id].n);if(n!==null)next[id]={n,t:v[id].t}}
+    players=next;order=Object.keys(players).sort((a,b)=>players[a].t-players[b].t||a.localeCompare(b));
+    for(const id of order)if(id!==me&&!peers[id])connect(id);
+    for(const id in peers)if(!players[id])drop(id);
+    people();render();
+  }).catch(dbErr)},dbErr);
+  let sc=Promise.resolve();
+  onValue(R("state"),snap=>{sc=sc.then(async()=>{const n=snap.exists()&&await dec(snap.val());if(n)apply(n)})},dbErr);
+  let ac=Promise.resolve();
+  onChildAdded(R("actions"),snap=>{ac=ac.then(async()=>{
+    if(!isHost())return;
+    const a=await dec(snap.val());await remove(snap.ref);
+    if(a)await act(a);
+  }).catch(dbErr)});
+  let gc=Promise.resolve();
+  onChildAdded(R("signal/"+me),snap=>{gc=gc.then(async()=>{const m=await dec(snap.val());await remove(snap.ref);if(m)await onSignal(m)}).catch(console.error)});
+  let cc=Promise.resolve();
+  onChildAdded(R("chat"),snap=>{cc=cc.then(async()=>{const m=await dec(snap.val());if(!m)return;
+    const d=document.createElement("div"),b=document.createElement("b");b.textContent=m.n+": ";d.append(b,m.x);$("msgs").append(d);$("msgs").scrollTop=1e9;
+    if(m.id!==me&&$("chatbox").classList.contains("hide")&&Date.now()-m.at<15000)toast("💬 "+m.n+": "+m.x)})});
+}
+$("chatBtn").onclick=()=>$("chatbox").classList.remove("hide");
+$("chatClose").onclick=()=>$("chatbox").classList.add("hide");
+$("chatForm").onsubmit=async e=>{e.preventDefault();const x=$("msg").value.trim();if(!x)return;$("msg").value="";push(R("chat"),await enc({id:me,n:myName,x,at:Date.now()})).catch(dbErr)};
+
+/* ---------- voice + data (WebRTC, सीधे फ़ोन से फ़ोन) ---------- */
+const signal=async(to,m)=>push(R("signal/"+to),await enc({...m,from:me})).catch(dbErr);
+function connect(id){
+  const pc=new RTCPeerConnection({iceServers:ICE});
+  const p=peers[id]={pc,queue:[],audio:new Audio(),sid:rand(6)};
+  p.audio.autoplay=true;p.audio.muted=!!muted[id];
+  pc.onicecandidate=e=>e.candidate&&signal(id,{sid:p.sid,c:e.candidate.toJSON()});
+  pc.ontrack=e=>{p.audio.srcObject=new MediaStream([e.track]);p.audio.play().catch(()=>{})};
+  pc.onconnectionstatechange=()=>{
+    people();
+    if(pc.connectionState==="failed"){toast((players[id]?.n||"")+" से आवाज़ नहीं जुड़ी, दोबारा कोशिश...");if(me<id&&(p.tries=(p.tries||0)+1)<3){pc.restartIce();offer(id)}}
+  };
+  p.dc=pc.createDataChannel("g",{negotiated:true,id:0,ordered:false,maxRetransmits:0});
+  p.dc.onmessage=e=>arenaMsg(id,JSON.parse(e.data));
+  if(me<id){p.tx=pc.addTransceiver("audio",{direction:"sendrecv"});setMic(id);offer(id)}
+  return p;
+}
+async function offer(id){const p=peers[id];await p.pc.setLocalDescription(await p.pc.createOffer());signal(id,{sid:p.sid,d:p.pc.localDescription.toJSON()})}
+async function onSignal(m){
+  let p=peers[m.from];
+  if(m.d?.type==="offer"){
+    if(p&&p.remote&&p.remote!==m.sid){drop(m.from);p=null}
+    p=p||connect(m.from);p.remote=m.sid;
+    await p.pc.setRemoteDescription(m.d);
+    p.tx=p.pc.getTransceivers()[0];p.tx.direction="sendrecv";setMic(m.from);
+    await p.pc.setLocalDescription(await p.pc.createAnswer());
+    signal(m.from,{sid:p.sid,to:m.sid,d:p.pc.localDescription.toJSON()});
+  }else if(m.d){
+    if(!p||m.to!==p.sid)return;p.remote=m.sid;await p.pc.setRemoteDescription(m.d);
+  }else{
+    p=p||connect(m.from);p.queue.push(m);
+  }
+  if(p?.pc.remoteDescription){for(const q of p.queue.filter(q=>q.sid===p.remote))await p.pc.addIceCandidate(q.c).catch(()=>{});p.queue=p.queue.filter(q=>q.sid!==p.remote)}
+}
+function drop(id){const p=peers[id];if(!p)return;p.track?.stop();p.pc.close();p.audio.srcObject=null;delete peers[id]}
+// हर दोस्त के लिए माइक की अलग copy, ताकि एक-एक करके बंद कर सको
+function setMic(id){const p=peers[id];if(!p?.tx||!micTrack)return;if(!p.track){p.track=micTrack.clone();p.tx.sender.replaceTrack(p.track)}p.track.enabled=micOn&&talk[id]!==false}
+function micUI(){Object.keys(peers).forEach(setMic);$("mic").textContent=micOn?"🎙️ माइक चालू":"🔇 माइक बंद";$("mic").className=micOn?"main":"";people()}
+async function startMic(){
+  if(micTrack)return true;
+  try{micTrack=(await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})).getAudioTracks()[0];return true}
+  catch{toast("माइक की permission दो (site HTTPS पर होनी चाहिए)");return false}
+}
+$("mic").onclick=async()=>{if(!await startMic())return;micOn=!micOn;Object.values(peers).forEach(p=>p.audio.play().catch(()=>{}));micUI()};
+$("all").onclick=async()=>{if(!await startMic())return;talk={};micOn=true;micUI();toast("अब सब आपको सुन सकते हैं")};
+
+function people(){
+  const el=$("people");el.innerHTML="";
+  order.forEach(id=>{
+    const d=document.createElement("div");d.className="p";d.dataset.id=id;
+    const seat=S?.seats?.indexOf(id)??-1;
+    if(seat>=0)d.style.background=COL[colorOf(seat)]+"99";
+    if(S?.phase==="play"&&S.seats[S.turn]===id)d.classList.add("turn");
+    const b=document.createElement("b");b.textContent=(order[0]===id?"👑 ":"")+players[id].n+(id===me?" (आप)":"");d.append(b);
+    if(id!==me){
+      const st=peers[id]?.pc.connectionState;
+      const t=document.createElement("button");t.textContent=talk[id]===false?"🙊":"🗣️";t.className=talk[id]===false?"off":"";t.title="इसे मेरी आवाज़";
+      t.onclick=()=>{talk[id]=talk[id]===false;setMic(id);people();toast(players[id].n+(talk[id]?" अब आपको सुन सकता है":" को आपकी आवाज़ नहीं जाएगी"))};
+      const s=document.createElement("button");s.textContent=muted[id]?"🔇":"🔊";s.className=muted[id]?"off":"";s.title="इसकी आवाज़";
+      s.onclick=()=>{muted[id]=!muted[id];if(peers[id])peers[id].audio.muted=muted[id];people()};
+      d.append(t,s);if(st!=="connected")d.append(document.createTextNode(" ⏳"));
+    }
+    el.append(d);
+  });
+}
+
+/* ---------- host: game के नियम ---------- */
+const save=async s=>{S0=s;await set(R("state"),await enc(s))};
+let S0=null; // host की latest copy
+const send=async a=>push(R("actions"),await enc({...a,from:me})).catch(dbErr);
+const colorOf=seat=>S.seats.length===2&&S.game!=="chess"?[0,2][seat]:seat;
+function newGame(game){
+  const seats=order.slice(0,GAMES[game][1]);
+  const s={game,phase:"play",seats,turn:0,n:(S?.n||0)+1,msg:"",winner:null};
+  if(game==="ludo")Object.assign(s,{tok:seats.map(()=>[-1,-1,-1,-1]),die:0,need:false,sixes:0,rolls:0});
+  if(game==="chess")Object.assign(s,{moves:[]});
+  if(game==="snake")Object.assign(s,{pos:seats.map(()=>0),die:0,rolls:0});
+  return s;
+}
+const d6=()=>{const a=new Uint8Array(1);do crypto.getRandomValues(a);while(a[0]>=252);return a[0]%6+1};
+const nextTurn=s=>{s.turn=(s.turn+1)%s.seats.length;for(let i=0;i<s.seats.length&&!players[s.seats[s.turn]];i++)s.turn=(s.turn+1)%s.seats.length};
+const OFF=[0,13,26,39], SAFE=[0,8,13,21,26,34,39,47];
+const cell=(s,seat,p)=>(p+OFF[s.seats.length===2?[0,2][seat]:seat])%52;
+const movable=(s,seat,d)=>s.tok[seat].map((p,i)=>(p<0?d===6:p+d<=56)?i:-1).filter(i=>i>=0);
+function ludoMove(s,i){
+  const seat=s.turn,d=s.die,t=s.tok[seat];let bonus=d===6;
+  t[i]=t[i]<0?0:t[i]+d;s.need=false;
+  if(t[i]<=50){const c=cell(s,seat,t[i]);if(!SAFE.includes(c))s.tok.forEach((o,k)=>{if(k!==seat)o.forEach((p,j)=>{if(p>=0&&p<=50&&cell(s,k,p)===c){o[j]=-1;bonus=true;s.msg="💥 गोटी कट गई!"}})})}
+  if(t[i]===56){bonus=true;if(t.every(p=>p===56)){s.phase="over";s.winner=s.seats[seat];return}}
+  if(!bonus){s.sixes=0;nextTurn(s)}
+}
+async function act(a){
+  const s=structuredClone(S0||S);if(!s)return;
+  if(a.t==="start"){if(order.length<2)return;return save(newGame(a.game))}
+  if(a.t==="lobby")return save({game:a.game,phase:"lobby",n:s.n});
+  if(s.phase!=="play"||a.n!==s.n)return;
+  const cur=s.seats[s.turn];
+  if(a.t==="skip"){if(players[cur])return;if(s.game==="chess"||s.seats.filter(i=>players[i]).length<2){s.phase="over";s.winner=s.seats.find(i=>players[i])}else{s.need=false;s.sixes=0;nextTurn(s)}return save(s)}
+  if(a.from!==cur&&s.game!=="arena")return;
+  s.msg="";
+  if(a.t==="roll"&&s.game==="ludo"&&!s.need){
+    s.die=d6();s.rolls++;s.sixes=s.die===6?s.sixes+1:0;
+    const m=movable(s,s.turn,s.die);
+    if(s.sixes===3){s.msg="तीन 6! बारी गई";s.sixes=0;nextTurn(s)}
+    else if(!m.length){s.msg=s.die+" आया, कोई चाल नहीं";s.sixes=0;nextTurn(s)}
+    else if(m.every(i=>s.tok[s.turn][i]===s.tok[s.turn][m[0]]))ludoMove(s,m[0]);
+    else s.need=true;
+  }else if(a.t==="move"&&s.game==="ludo"&&s.need&&movable(s,s.turn,s.die).includes(a.i))ludoMove(s,a.i);
+  else if(a.t==="roll"&&s.game==="snake"){
+    s.die=d6();s.rolls++;let p=s.pos[s.turn]+s.die;
+    if(p<=100){if(JUMP[p]){s.msg=JUMP[p]>p?"🪜 सीढ़ी चढ़े!":"🐍 साँप ने काटा!";p=JUMP[p]}s.pos[s.turn]=p}
+    if(p===100){s.phase="over";s.winner=cur}else if(s.die!==6)nextTurn(s);
+  }else if(a.t==="chess"&&s.game==="chess"){
+    const g=chessOf(s);if(!g)return;try{g.move({from:a.a,to:a.b,promotion:"q"})}catch{return}
+    s.moves.push([a.a,a.b]);
+    if(g.isCheckmate()){s.phase="over";s.winner=cur}else if(g.isDraw()){s.phase="over";s.winner="draw"}else{s.turn=1-s.turn;if(g.inCheck())s.msg="शह!"}
+  }else if(a.t==="win"&&s.game==="arena"&&a.from===me){s.phase="over";s.winner=a.w}
+  else return;
+  await save(s);
+}
+
+/* ---------- screen ---------- */
+let lastN=0,lastPhase="",lastRolls=0,sel=null,shown=[];
+function apply(n){
+  const started=n.phase==="play"&&(n.n!==lastN||lastPhase!=="play");
+  S=n;S0=n;
+  if(started){sel=null;shown=[];lastRolls=0;goFull();if(n.game==="arena")arenaStart()}
+  if(n.rolls&&n.rolls!==lastRolls){lastRolls=n.rolls;const d=$("dice");d.classList.remove("roll");void d.offsetWidth;d.classList.add("roll");beep(300,.08)}
+  if(n.phase==="over"&&lastPhase==="play"){fireworks();beep(660,.5)}
+  lastN=n.n;lastPhase=n.phase;people();render();
+}
+$("start").onclick=()=>{goFull();send({t:"start",game:pick})};
+$("lobby").onclick=()=>send({t:"lobby",game:S.game});
+$("dice").onclick=()=>send({t:"roll",n:S.n});
+setInterval(()=>{if(S?.phase==="play"&&S.game!=="arena"&&isHost()&&!players[S.seats[S.turn]])send({t:"skip",n:S.n})},6000);
+
+function render(){
+  if(!S)return;
+  const host=isHost(),play=S.phase==="play",mine=play&&S.seats[S.turn]===me;
+  const cv=$("cv");
+  $("games2").classList.toggle("hide",!(host&&!play));
+  if(host&&!play){if(S.phase==="lobby"&&!$("games2").dataset.n){pick=S.game;$("games2").dataset.n=1}gameCards($("games2"),()=>{})}
+  $("start").classList.toggle("hide",!(host&&!play));
+  $("start").disabled=order.length<2;
+  $("start").textContent=order.length<2?"दोस्त का इंतज़ार...":S.phase==="over"?"🔁 फिर खेलें":"▶ गेम शुरू करो";
+  $("lobby").classList.toggle("hide",!(host&&play));
+  cv.classList.toggle("hide",S.phase==="lobby");
+  $("dice").classList.toggle("hide",!(play&&(S.game==="ludo"||S.game==="snake")));
+  $("dice").disabled=!mine||!!S.need;
+  $("dice").innerHTML=S.die?pips(S.die):"🎲";
+  let t="";
+  if(S.phase==="lobby")t=host?"गेम चुनो और शुरू करो ("+order.length+"/4)":GAMES[S.game][0]+" · host के शुरू करने का इंतज़ार";
+  else if(S.phase==="over")t=S.winner==="draw"?"🤝 मैच बराबर":"🏆 "+(players[S.winner]?.n||"कोई")+" जीत गया!";
+  else if(S.game!=="arena"){t=(S.msg?S.msg+" · ":"")+(mine?"आपकी बारी"+(S.need?": गोटी चुनो":""):(players[S.seats[S.turn]]?.n||"...")+" की बारी");if(!S.seats.includes(me))t+=" (आप देख रहे हो)"}
+  $("info").textContent=t;
+  size();draw();
+}
+const pips=n=>'<svg viewBox="0 0 6 6" width="62" height="62">'+[[],[4],[0,8],[0,4,8],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]][n].map(i=>`<circle cx="${1.2+(i%3)*1.8}" cy="${1.2+(i/3|0)*1.8}" r=".6" fill="#c62828"/>`).join("")+"</svg>";
+function size(){
+  const cv=$("cv"),st=$("stage");
+  const s=Math.max(200,Math.min(st.clientWidth,st.clientHeight-(S.game==="ludo"||S.game==="snake"?150:S.game==="arena"?35:80)));
+  cv.style.width=cv.style.height=s+"px";
+  const px=Math.round(s*Math.min(devicePixelRatio,2));if(cv.width!==px)cv.width=cv.height=px;
+}
+addEventListener("resize",()=>render());
+
+/* ---------- ludo board ---------- */
+const TRACK=[];
+const run=(x,y,dx,dy,n)=>{for(let i=0;i<n;i++)TRACK.push([x+dx*i,y+dy*i])};
+run(1,6,1,0,5);run(6,5,0,-1,6);run(7,0,1,0,1);run(8,0,0,1,6);run(9,6,1,0,6);run(14,7,0,1,1);run(14,8,-1,0,6);run(8,9,0,1,6);run(7,14,-1,0,1);run(6,14,0,-1,6);run(5,8,-1,0,6);run(0,7,0,-1,1);run(0,6,1,0,1);
+const HOME=[[1,7,1,0],[7,1,0,1],[13,7,-1,0],[7,13,0,-1]], YARD=[[0,0],[9,0],[9,9],[0,9]];
+function tokXY(seat,i,p){
+  const c=colorOf(seat);
+  if(p<0){const [x,y]=YARD[c];return [x+2+(i%2)*2,y+2+(i>>1)*2]}
+  if(p<=50){const [x,y]=TRACK[(p+OFF[c])%52];return [x+.5,y+.5]}
+  if(p<56){const [x,y,dx,dy]=HOME[c],k=p-51;return [x+dx*k+.5,y+dy*k+.5]}
+  const a=[[6.5,7.5],[7.5,6.5],[8.5,7.5],[7.5,8.5]][c];return [a[0]+(i%2)*.3-.15,a[1]+(i>>1)*.3-.15];
+}
+function ctx2(n){const cv=$("cv"),g=cv.getContext("2d");g.setTransform(cv.width/n,0,0,cv.width/n,0,0);return g}
+const disc=(g,x,y,r,f,st,w)=>{g.beginPath();g.arc(x,y,r,0,7);g.fillStyle=f;g.fill();if(st){g.strokeStyle=st;g.lineWidth=w;g.stroke()}};
+const text=(g,t,x,y,s,f="#222")=>{g.fillStyle=f;g.font=s+"px system-ui,sans-serif";g.textAlign="center";g.textBaseline="middle";g.fillText(t,x,y)};
+function drawLudo(){
+  const g=ctx2(15);g.fillStyle="#fff";g.fillRect(0,0,15,15);
+  const box=(x,y,f)=>{g.fillStyle=f;g.fillRect(x,y,1,1);g.strokeStyle="#777";g.lineWidth=.03;g.strokeRect(x,y,1,1)};
+  YARD.forEach(([x,y],c)=>{g.fillStyle=COL[c];g.fillRect(x,y,6,6);g.fillStyle="#fff";g.beginPath();g.roundRect(x+.8,y+.8,4.4,4.4,.6);g.fill();for(let i=0;i<4;i++)disc(g,x+2+(i%2)*2,y+2+(i>>1)*2,.65,COL[c]+"55",COL[c],.08)});
+  TRACK.forEach(([x,y],i)=>{box(x,y,i%13===0?COL[i/13]:"#fff");if(SAFE.includes(i))text(g,"★",x+.5,y+.55,.8,i%13?"#888":"#fff")});
+  HOME.forEach(([x,y,dx,dy],c)=>{for(let k=0;k<5;k++)box(x+dx*k,y+dy*k,COL[c])});
+  [[6,6,6,9],[6,6,9,6],[9,6,9,9],[6,9,9,9]].forEach(([a,b,c,d],i)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.lineTo(7.5,7.5);g.fillStyle=COL[i];g.fill()});
+  const at={};
+  S.tok.forEach((t,seat)=>t.forEach((p,i)=>{const q=shown[seat]?.[i]??p,xy=tokXY(seat,i,q),k=xy.join();(at[k]=at[k]||[]).push({seat,i,xy})}));
+  for(const list of Object.values(at))list.forEach((o,n)=>{
+    const dx=list.length>1?(n%3-1)*.22:0,dy=list.length>1?(Math.floor(n/3))*.22:0,x=o.xy[0]+dx,y=o.xy[1]+dy,c=COL[colorOf(o.seat)];
+    const can=S.need&&S.seats[S.turn]===me&&o.seat===S.turn&&movable(S,o.seat,S.die).includes(o.i);
+    disc(g,x,y+.12,.38,"#0005");
+    if(can)disc(g,x,y,.55+.06*Math.sin(Date.now()/120),"#0000","#111",.1);
+    disc(g,x,y,.38,c,"#fff",.1);disc(g,x-.08,y-.1,.13,"#fff9");
+  });
+}
+// गोटी एक-एक घर चलती है
+setInterval(()=>{
+  if(!S||S.game!=="ludo"||!S.tok||S.phase==="lobby")return;
+  let moved=false;
+  S.tok.forEach((t,a)=>{shown[a]=shown[a]||t.slice();t.forEach((p,i)=>{let q=shown[a][i];if(q===p)return;shown[a][i]=p<q?p:q<0?0:q+1;moved=true})});
+  if(moved){beep(500,.03);draw()}else if(S.need&&S.seats[S.turn]===me)draw();
+},130);
+
+/* ---------- snakes & ladders ---------- */
+const JUMP={4:25,13:46,33:49,42:63,50:69,62:81,74:92,27:5,40:3,43:18,54:31,66:45,89:53,95:77,99:41};
+const sq=n=>{const r=Math.floor((n-1)/10),c=(n-1)%10;return [(r%2?9-c:c)+.5,9.5-r]};
+function drawSnake(){
+  const g=ctx2(10);
+  for(let n=1;n<=100;n++){const [x,y]=sq(n);g.fillStyle=["#fff3c4","#c9ecff","#ffd6e0","#d8f5c8"][n%4];g.fillRect(x-.5,y-.5,1,1);text(g,n,x,y-.25,.25,"#555")}
+  for(const [a,b] of Object.entries(JUMP)){const [x1,y1]=sq(+a),[x2,y2]=sq(b);g.lineCap="round";
+    if(b>+a){g.strokeStyle="#8d5a2b";g.lineWidth=.08;for(const o of [-.18,.18]){g.beginPath();g.moveTo(x1+o,y1);g.lineTo(x2+o,y2);g.stroke()}for(let t=.1;t<1;t+=.14){g.beginPath();g.moveTo(x1+(x2-x1)*t-.18,y1+(y2-y1)*t);g.lineTo(x1+(x2-x1)*t+.18,y1+(y2-y1)*t);g.stroke()}}
+    else{g.strokeStyle="#2e8b3acc";g.lineWidth=.22;g.beginPath();g.moveTo(x1,y1);g.bezierCurveTo(x1+1,(y1+y2)/2,x2-1,(y1+y2)/2,x2,y2);g.stroke();disc(g,x1,y1,.22,"#1f6b2a");disc(g,x1-.07,y1-.05,.04,"#fff");disc(g,x1+.07,y1-.05,.04,"#fff")}}
+  S.pos.forEach((p,i)=>{const [x,y]=p?sq(p):[.5,9.5];disc(g,x+(i%2)*.36-.18,y+(i>>1)*.3-.05,.22,COL[colorOf(i)],"#222",.05)});
+}
+
+/* ---------- chess (rules: chess.js, open source) ---------- */
+let Chess;import("https://cdn.jsdelivr.net/npm/chess.js@1.0.0/dist/esm/chess.js").then(m=>{Chess=m.Chess;render()}).catch(()=>toast("शतरंज लोड नहीं हुआ"));
+const chessOf=s=>{if(!Chess)return null;const g=new Chess();for(const [a,b] of s.moves)g.move({from:a,to:b,promotion:"q"});return g};
+const GLYPH={k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
+const flip=()=>S.seats[1]===me;
+const sqName=(c,r)=>flip()?"abcdefgh"[7-c]+(r+1):"abcdefgh"[c]+(8-r);
+function drawChess(){
+  const gm=chessOf(S);if(!gm)return;const g=ctx2(8),last=S.moves.at(-1)||[];
+  const hints=sel?gm.moves({square:sel,verbose:true}).map(m=>m.to):[];
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    const n=sqName(c,r);g.fillStyle=n===sel?"#f6e05e":last.includes(n)?"#cdd26a":(r+c)%2?"#8b5e3c":"#f0d9b5";g.fillRect(c,r,1,1);
+    const p=gm.get(n);if(p){g.lineWidth=.06;g.strokeStyle=p.color==="w"?"#222":"#eee";g.font=".8px serif";g.textAlign="center";g.textBaseline="middle";g.strokeText(GLYPH[p.type]+"\uFE0E",c+.5,r+.55);text(g,"",0,0,.8);g.font=".8px serif";g.fillStyle=p.color==="w"?"#fff":"#111";g.fillText(GLYPH[p.type]+"\uFE0E",c+.5,r+.55)}
+    if(hints.includes(n))disc(g,c+.5,r+.5,.15,"#0a7a2faa");
+  }
+}
+$("cv").addEventListener("pointerdown",e=>{
+  if(!S||S.phase!=="play"||S.seats[S.turn]!==me)return;
+  const b=e.target.getBoundingClientRect(),x=(e.clientX-b.left)/b.width,y=(e.clientY-b.top)/b.height;
+  if(S.game==="ludo"&&S.need){
+    let best=null,bd=1.3;for(const i of movable(S,S.turn,S.die)){const [a,c]=tokXY(S.turn,i,S.tok[S.turn][i]),d=Math.hypot(a-x*15,c-y*15);if(d<bd){bd=d;best=i}}
+    if(best!==null)send({t:"move",i:best,n:S.n});
+  }else if(S.game==="chess"){
+    const gm=chessOf(S);if(!gm)return;const n=sqName(Math.floor(x*8),Math.floor(y*8)),p=gm.get(n);
+    if(sel&&gm.moves({square:sel,verbose:true}).some(m=>m.to===n)){send({t:"chess",a:sel,b:n,n:S.n});sel=null}
+    else sel=p&&p.color===gm.turn()?n:null;
+    draw();
+  }
+});
+
+/* ---------- battle arena (host simulate करता है, data सीधे peer-to-peer) ---------- */
+const W=100, WALLS=[[20,20,14,6],[66,20,6,14],[28,66,6,14],[66,70,14,6],[44,44,12,12]];
+let A=null, inputs={}, joy=null, fire=false, sim=null;
+const hit=(x,y,r)=>x<r||y<r||x>W-r||y>W-r||WALLS.some(([a,b,w,h])=>x>a-r&&x<a+w+r&&y>b-r&&y<b+h+r);
+function arenaStart(){A=null;inputs={};sim=null;joy=null;fire=false}
+function arenaMsg(id,m){if(m.n!==S?.n)return;if(m.i&&isHost())inputs[id]=m.i;if(m.a&&id===order[0])A=m.a}
+function step(){
+  if(!sim)sim={p:S.seats.map((id,k)=>({id,x:k%2?90:10,y:k>1?90:10,hp:100,dx:1,dy:0,cd:0})),b:[],r:75,t:0};
+  sim.t++;sim.r=Math.max(12,75-Math.max(0,sim.t-200)*.07);
+  for(const p of sim.p){
+    if(!players[p.id])p.hp=0;if(p.hp<=0)continue;
+    const i=inputs[p.id]||{x:0,y:0,f:false};let x=Math.max(-1,Math.min(1,+i.x||0)),y=Math.max(-1,Math.min(1,+i.y||0));
+    if(!hit(p.x+x*1.3,p.y,2.2))p.x+=x*1.3;if(!hit(p.x,p.y+y*1.3,2.2))p.y+=y*1.3;
+    const foe=sim.p.filter(q=>q!==p&&q.hp>0).sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0];
+    const aim=i.f&&foe?[foe.x-p.x,foe.y-p.y]:(x||y)?[x,y]:null;
+    if(aim){const l=Math.hypot(...aim)||1;p.dx=aim[0]/l;p.dy=aim[1]/l}
+    if(p.cd>0)p.cd--;if(i.f&&!p.cd){p.cd=8;sim.b.push({x:p.x+p.dx*3,y:p.y+p.dy*3,dx:p.dx*3,dy:p.dy*3,o:p.id})}
+    if(Math.hypot(p.x-50,p.y-50)>sim.r)p.hp-=.6;
+  }
+  sim.b=sim.b.filter(b=>{b.x+=b.dx;b.y+=b.dy;if(hit(b.x,b.y,.5))return false;const q=sim.p.find(q=>q.id!==b.o&&q.hp>0&&Math.hypot(q.x-b.x,q.y-b.y)<3);if(q){q.hp-=12;return false}return true});
+  const alive=sim.p.filter(p=>p.hp>0);
+  if(alive.length<=1&&!sim.done){sim.done=true;send({t:"win",n:S.n,w:alive[0]?.id||"draw"})}
+}
+setInterval(()=>{
+  if(S?.game!=="arena"||S.phase!=="play")return;
+  const k=joy?{x:joy.x,y:joy.y}:{x:(keys.d?1:0)-(keys.a?1:0),y:(keys.s?1:0)-(keys.w?1:0)};
+  const mine={...k,f:fire||!!keys[" "]};
+  if(isHost()){inputs[me]=mine;step();A=sim}
+  const msg=JSON.stringify(isHost()?{n:S.n,a:sim}:{n:S.n,i:mine});
+  for(const [id,p] of Object.entries(peers))if(p.dc.readyState==="open"&&(isHost()||id===order[0]))p.dc.send(msg);
+  draw();
+},50);
+const keys={};
+addEventListener("keydown",e=>{if(e.target.tagName!=="INPUT")keys[e.key]=true});
+addEventListener("keyup",e=>keys[e.key]=false);
+const cvEl=$("cv"), fingers={};
+const pt=e=>{const b=cvEl.getBoundingClientRect();return [(e.clientX-b.left)/b.width*W,(e.clientY-b.top)/b.height*W]};
+cvEl.addEventListener("pointerdown",e=>{if(S?.game!=="arena")return;cvEl.setPointerCapture(e.pointerId);const [x,y]=pt(e);if(x>65&&y>65){fingers[e.pointerId]="f";fire=true}else{fingers[e.pointerId]="j";joy={sx:x,sy:y,x:0,y:0}}});
+cvEl.addEventListener("pointermove",e=>{if(fingers[e.pointerId]!=="j"||!joy)return;const [x,y]=pt(e),dx=(x-joy.sx)/10,dy=(y-joy.sy)/10,l=Math.max(1,Math.hypot(dx,dy));joy.x=dx/l;joy.y=dy/l});
+for(const ev of ["pointerup","pointercancel"])cvEl.addEventListener(ev,e=>{if(fingers[e.pointerId]==="f")fire=false;else if(fingers[e.pointerId]==="j")joy=null;delete fingers[e.pointerId]});
+function drawArena(){
+  const g=ctx2(W);g.fillStyle="#3b6e3b";g.fillRect(0,0,W,W);
+  if(!A){text(g,"जुड़ रहा है...",50,35,5,"#fff");return}
+  g.save();g.beginPath();g.rect(0,0,W,W);g.moveTo(50+A.r,50);g.arc(50,50,A.r,0,7,true);g.fillStyle="#7b2ff755";g.fill();g.restore();
+  disc(g,50,50,A.r,"#0000","#fff",.5);
+  g.fillStyle="#8a7a66";for(const w of WALLS)g.fillRect(...w);
+  for(const b of A.b)disc(g,b.x,b.y,.8,"#ffeb3b");
+  A.p.forEach((p,k)=>{if(p.hp<=0)return;g.strokeStyle="#222";g.lineWidth=1.4;g.beginPath();g.moveTo(p.x,p.y);g.lineTo(p.x+p.dx*4,p.y+p.dy*4);g.stroke();disc(g,p.x,p.y,2.4,COL[k],p.id===me?"#fff":"#222",.6);g.fillStyle="#f44";g.fillRect(p.x-3,p.y-4.5,6,.8);g.fillStyle="#5f5";g.fillRect(p.x-3,p.y-4.5,6*p.hp/100,.8);text(g,players[p.id]?.n||"",p.x,p.y-6.5,2.8,"#fff")});
+  disc(g,85,85,9,fire?"#ff5722cc":"#ff572277","#fff",.5);text(g,"FIRE",85,85,4,"#fff");
+  if(joy){disc(g,joy.sx,joy.sy,10,"#fff3");disc(g,joy.sx+joy.x*8,joy.sy+joy.y*8,4,"#fff9")}else text(g,"यहाँ घसीटकर चलो",22,95,3,"#fff9");
+}
+function draw(){
+  if(!S||S.phase==="lobby")return;
+  ({ludo:drawLudo,chess:drawChess,snake:drawSnake,arena:drawArena})[S.game]();
+}
+
+/* ---------- आवाज़ और पटाखे ---------- */
+let ac;
+function audioCtx(){try{ac=ac||new AudioContext();ac.resume()}catch{}}
+function beep(f,d){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.08;g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}
+function fireworks(){
+  const c=$("fx"),g=c.getContext("2d");c.width=innerWidth;c.height=innerHeight;
+  let parts=[],f=0;
+  (function loop(){
+    g.clearRect(0,0,c.width,c.height);
+    if(f<200&&f%18===0){const x=Math.random()*c.width,y=c.height*(.1+Math.random()*.5),h=Math.random()*360;for(let i=0;i<60;i++){const a=Math.random()*7,v=1+Math.random()*4;parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:60,h})}beep(120+Math.random()*100,.15)}
+    parts=parts.filter(p=>p.l-->0);
+    for(const p of parts){p.x+=p.vx;p.y+=p.vy;p.vy+=.06;g.fillStyle=`hsla(${p.h},100%,65%,${p.l/60})`;g.fillRect(p.x,p.y,4,4)}
+    if(++f<280)requestAnimationFrame(loop);else g.clearRect(0,0,c.width,c.height);
+  })();
+}
+// कौन बोल रहा है: हरा रंग
+setInterval(async()=>{for(const [id,p] of Object.entries(peers)){let l=0;(await p.pc.getStats().catch(()=>new Map())).forEach(r=>{if(r.type==="inbound-rtp"&&r.kind==="audio")l=r.audioLevel||0});document.querySelector(`.p[data-id="${id}"]`)?.classList.toggle("speak",l>.02)}},400);
+</script>
+</body>
+</html>
