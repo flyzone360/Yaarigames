@@ -139,6 +139,24 @@ button:disabled{opacity:.45;pointer-events:none}
 #winScore{opacity:.8;font-size:13px}
 .brand{font-size:30px;font-weight:900;margin-top:10px;background:linear-gradient(#fff3b0,#ffab1f);-webkit-background-clip:text;background-clip:text;color:transparent}
 .by{font-size:15px;color:#9fd8ff;margin-bottom:8px}
+#shout{position:fixed;left:0;right:0;top:36%;text-align:center;z-index:22;pointer-events:none;font-size:40px;font-weight:900;color:#ffe27a;text-shadow:0 4px 0 #8a3b00,0 0 24px #000;padding:0 10px;opacity:0}
+#shout.on{animation:shout 1.5s ease-out}
+@keyframes shout{0%{opacity:0;transform:scale(.2) rotate(-8deg)}18%{opacity:1;transform:scale(1.15) rotate(2deg)}30%,75%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-30px)}}
+.shake{animation:shake .5s}@keyframes shake{20%,60%{transform:translateX(-7px) rotate(-2deg)}40%,80%{transform:translateX(7px) rotate(2deg)}}
+.fly{position:fixed;left:0;top:0;z-index:27;font-size:42px;pointer-events:none}
+#throwBtn{font-size:26px;width:58px;height:58px;border-radius:50%;padding:0;background:linear-gradient(#ff6b8b,#b81e55)}
+#items,#targets{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+#items button{font-size:30px;padding:8px 12px}
+#items button.sel,#targets button.sel{outline:3px solid #ffd54a;outline-offset:-3px}
+#topDice,#room.board #action{min-height:80px;display:flex;align-items:center;justify-content:center;gap:12px;padding:0 6px}
+.who{position:relative}
+#diceBtn.left{margin-right:auto;order:-1}#diceBtn.right{margin-left:auto;order:9}
+#throwBtn{width:46px;height:46px;font-size:22px;flex:none}
+#top{gap:5px}#top button{padding:8px 9px}#code{font-size:17px;letter-spacing:2px}
+#shout{font-size:30px}
+#room.board .p .av{width:30px;height:30px;font-size:17px}#room.board .p small{display:none}
+#room.board #topDice,#room.board #action{min-height:68px}
+#room.board #diceBtn{width:66px;height:66px;padding:6px}#room.board .cube{transform-origin:center;scale:.9}
 </style>
 </head>
 <body>
@@ -163,11 +181,13 @@ button:disabled{opacity:.45;pointer-events:none}
     <button id="leave" aria-label="Leave">✕</button>
     <div id="codeBox"><div id="code"></div><div id="net"></div></div>
     <button id="sfxBtn" aria-label="Sound effects">🔔</button>
+    <button id="voiceBtn" aria-label="Voice settings">⚙️</button>
     <button id="full" aria-label="Full screen">⛶</button>
     <button class="gold" id="share">INVITE</button>
   </div>
   <div id="people"></div>
   <div id="banner"><span></span></div>
+  <div id="topDice" class="hide"></div>
   <div id="stage">
     <div id="lobbyBox">
       <div class="games" id="roomGames"></div>
@@ -194,7 +214,7 @@ button:disabled{opacity:.45;pointer-events:none}
   <div id="dock">
     <button id="mic" aria-label="Mic">🔇</button>
     <div id="talk"><div id="talkText"></div><div id="chips"></div></div>
-    <button id="voiceBtn" aria-label="Voice settings">⚙️</button>
+    <button id="throwBtn" aria-label="Throw something at a friend">🍅</button>
     <button id="chatBtn" aria-label="Chat">💬</button>
   </div>
 </div>
@@ -228,6 +248,8 @@ button:disabled{opacity:.45;pointer-events:none}
   <div class="brand">YAARI GAMES</div><div class="by">Built by @raj_op_360</div>
   <button class="gold" id="winClose">CONTINUE</button>
 </div></div>
+<div id="throwSheet" class="sheet hide"><div class="head"><b>Throw at a friend</b><button id="tClose">✕</button></div><div id="targets"></div><div id="items"></div></div>
+<div id="shout"></div>
 <canvas id="fx"></canvas>
 <div id="toasts"></div>
 
@@ -423,6 +445,7 @@ function netUI(){
 
 /* ---------- chat ---------- */
 function showMsg(m){
+  if(m.th){if(Date.now()-m.at<15000)throwAnim(m.id,m.to,m.th);return}
   const mine=m.id===me,fresh=Date.now()-m.at<15000,d=el("div",mine?"me":"");d.append(el("b","",mine?"":m.n+": "),m.x);$("msgs").append(d);$("msgs").scrollTop=1e9;
   if(!fresh)return;
   if(/^\p{Extended_Pictographic}️?$/u.test(m.x)){const f=el("div","float",m.x);f.style.left=10+Math.random()*75+"%";document.body.append(f);setTimeout(()=>f.remove(),2000)}
@@ -553,7 +576,7 @@ function renderPeople(){
     const av=el("div","av",p.a);av.append(el("span","ring"));
     const st=peers[id]?.pc.connectionState;
     const sub=id===me?(isHost()?"👑 You (host)":"You"):deaf[id]?"🔇 muted":talkTo&&!talkTo.has(id)?"🙊 can't hear":st==="connected"?(id===hostId()?"👑 host":"🟢 live"):st==="failed"?"🔴 voice failed":"🟡 joining";
-    d.append(av,el("b","",p.n),el("small","",sub));
+    d.append(av,el("b","",(S?.wins?.[id]?"🏆"+S.wins[id]+" ":"")+p.n),el("small","",sub));
     if(bubbles[id]?.until>Date.now())d.append(el("div","bubble",bubbles[id].x));
     if(id!==me)d.onclick=()=>openFriend(id);
     box.append(d);
@@ -567,7 +590,9 @@ const left=()=>Math.max(0,turnEnd-Date.now());
 function broadcast(){const m=JSON.stringify({s:S,left:left()});for(const p of Object.values(peers))if(p.r.readyState==="open")p.r.send(m)}
 let dbChain=Promise.resolve();
 function save(s){
-  s.v=(S?.v||0)+1;apply(s);broadcast();
+  s.v=(S?.v||0)+1;s.wins={...(S?.wins||{})};
+  if(S?.phase==="play"&&s.phase==="over"&&s.winner&&s.winner!=="draw")s.wins[s.winner]=(s.wins[s.winner]||0)+1;
+  apply(s);broadcast();
   dbChain=dbChain.then(async()=>fb.set(R("state"),await enc(s))).catch(dbErr);
 }
 const hostQueue=queue(a=>act(a));
@@ -594,7 +619,7 @@ function newGame(game){
 function ludoMove(s,i){
   const seat=s.turn,t=s.tok[seat];let bonus=s.die===6;
   t[i]=t[i]<0?0:t[i]+s.die;s.need=false;
-  if(t[i]<=50){const c=cell(s,seat,t[i]);if(!SAFE.includes(c))s.tok.forEach((o,k)=>{if(k!==seat)o.forEach((p,j)=>{if(p>=0&&p<=50&&cell(s,k,p)===c){o[j]=-1;bonus=true;s.msg="💥 Token captured!"}})})}
+  if(t[i]<=50){const c=cell(s,seat,t[i]);let cut=false;if(!SAFE.includes(c))s.tok.forEach((o,k)=>{if(k!==seat)o.forEach((p,j)=>{if(!cut&&p>=0&&p<=50&&cell(s,k,p)===c){o[j]=-1;cut=bonus=true;s.msg="💥 Token captured!"}})})}
   if(t[i]===56){bonus=true;s.msg="🏠 Token is home!";if(t.every(p=>p===56)){s.phase="over";s.winner=s.seats[seat];return}}
   if(!bonus){s.sixes=0;nextTurn(s)}
 }
@@ -648,6 +673,7 @@ function apply(n,leftMs){
   if(newMatch){sel=null;shown=n.tok?n.tok.map(t=>t.slice()):n.pos?[...n.pos]:[];hops={};show("chat",false);if(n.game==="arena")arenaStart();toast(GAMES[n.game].i+" Game on!")}
   pend=false;
   if(prev&&n.rolls>prev.rolls&&prev.n===n.n)landDice(n.die);
+  setTimeout(()=>moments(prev,n),n.rolls>prev?.rolls?520:0);
   if(n.moves&&prev?.moves&&n.moves.length>prev.moves.length){const g=chessOf(n);sfx.chess(!!g?.history({verbose:true}).at(-1)?.captured)}
   if(n.msg?.startsWith("💥")&&prev?.msg!==n.msg)sfx.cut();
   if(n.msg?.startsWith("🏠")&&prev?.msg!==n.msg)sfx.home();
@@ -661,15 +687,21 @@ function render(){
   const host=isHost(),phase=S?.phase||"lobby",play=phase==="play",g=S?.game,mine=play&&g!=="arena"&&S.seats[S.turn]===me;
   const arena=phase!=="lobby"&&g==="arena";
   show("lobbyBox",phase==="lobby");show("cv",phase!=="lobby"&&!arena);show("gl",arena);show("hud",arena&&play);$("room").classList.toggle("arena",arena);$("room").classList.toggle("over",phase==="over");
-  show("roomGames",host);
-  if(phase==="lobby")gameCards($("roomGames"),render);
+  show("roomGames",true);
+  if(phase==="lobby"){
+    if(host)gameCards($("roomGames"),()=>{save({...S,game:pick,phase:"lobby"});render()});
+    else{const mine=pick;pick=g||"ludo";gameCards($("roomGames"));[...$("roomGames").children].forEach(b=>b.disabled=!b.classList.contains("sel"));pick=mine}
+  }
   show("start",host);$("start").disabled=order.length<2;$("start").textContent=order.length<2?"Waiting for a friend... (tap INVITE)":"▶ START "+GAMES[pick].n.toUpperCase();
-  show("diceBtn",play&&(g==="ludo"||g==="snake"));
+  const boardGame=play&&(g==="ludo"||g==="snake");
+  show("diceBtn",boardGame);show("topDice",boardGame);$("room").classList.toggle("board",boardGame);
+  if(boardGame){const c=colorOf(S,S.turn),top=c<2,leftSide=c===0||c===3,d=$("diceBtn"),box=$(top?"topDice":"action");
+    if(d.parentNode!==box)box.append(d);d.classList.toggle("left",leftSide);d.classList.toggle("right",!leftSide);d.style.boxShadow="0 0 0 4px "+COL[c]}
   $("diceBtn").disabled=!mine||S.need||pend;$("diceBtn").classList.toggle("go",mine&&!S.need&&!pend);
-  show("again",phase==="over"&&host);show("menu",host&&phase!=="lobby");show("action",phase!=="lobby"&&!(arena&&play&&!host));
+  show("again",phase==="over"&&host);show("menu",host&&phase!=="lobby");show("throwBtn",order.length>1);show("action",phase!=="lobby"&&!(arena&&play&&!host));
   let t="";
   if(phase==="lobby")t=host?order.length+"/4 players · pick a game":"✅ You're in! Waiting for the host to start";
-  else if(phase==="over")t=S.winner==="draw"?"🤝 It's a draw":S.winner===me?"🏆 YOU WIN!":"🏆 "+(players[S.winner]?.n||"Someone")+" wins!";
+  else if(phase==="over")t=S.winner==="draw"?"🤝 It's a draw":S.winner===me?"🏆 YOU WIN!":"🏆 "+(S.winner?.[0]==="#"?"Bot "+S.winner.slice(1):players[S.winner]?.n||"Someone")+" wins!";
   else if(g==="arena")t=S.seats.includes(me)?"Last one standing wins!":"You are watching";
   else t=(S.msg?S.msg+" · ":"")+(mine?(g==="chess"?"Your move":S.need?"Pick a token":"YOUR TURN · roll the dice"):(players[S.seats[S.turn]]?.n||"...")+"'s turn")+(S.seats.includes(me)?"":" · (watching)");
   if(arena&&phase==="over"&&S.score)t+=" · "+S.seats.map(i=>(players[i]?.n||"left")+" "+(S.score[i]||0)).join(", ");
@@ -684,10 +716,54 @@ setInterval(()=>{if(!S||S.phase!=="play"||S.game==="chess"||S.game==="arena")ret
 
 function winCard(){
   show("chat",false);show("voice",false);show("friend",false);show("winCard",true);
-  $("winName").textContent=S.winner==="draw"?"It's a draw!":S.winner===me?"YOU WIN!":(players[S.winner]?.n||"Someone")+" wins!";
+  $("winName").textContent=S.winner==="draw"?"It's a draw!":S.winner===me?"YOU WIN!":(S.winner?.[0]==="#"?"Bot "+S.winner.slice(1):players[S.winner]?.n||"Someone")+" wins!";
   $("winScore").textContent=S.score?S.seats.map(i=>(players[i]?.n||"left")+" "+(S.score[i]||0)).join("  •  "):GAMES[S.game].n;
+  const table=order.filter(i=>S.wins?.[i]).sort((a,b)=>S.wins[b]-S.wins[a]).map(i=>players[i].n+" 🏆"+S.wins[i]).join("  •  ");
+  if(table)$("winScore").textContent+=" | Room wins: "+table;
 }
 $("winClose").onclick=()=>show("winCard",false);
+
+/* ---------- fun: throwables + big moments ---------- */
+const ITEMS={"🍅":["hit","SPLAT!"],"💣":["fw1","BOOM!"],"🌹":["join","SO SWEET"],"👟":["down","OUCH!"],"👏":["cheer","WELL PLAYED"],"😂":["msg","HA HA!"]};
+let tItem="🍅",tTo=null,lastThrow=0;
+function bang(text){const e=$("shout");e.textContent=text;e.classList.remove("on");void e.offsetWidth;e.classList.add("on")}
+function wobble(node){if(!node)return;node.classList.remove("shake");void node.offsetWidth;node.classList.add("shake")}
+const card=id=>document.querySelector(`.p[data-id="${id}"]`);
+function throwAnim(from,to,item){
+  const a=card(from),b=card(to);if(!a||!b||!ITEMS[item])return;
+  const A0=a.getBoundingClientRect(),B0=b.getBoundingClientRect(),x1=A0.left+A0.width/2-21,y1=A0.top+10,x2=B0.left+B0.width/2-21,y2=B0.top+4;
+  const f=el("div","fly",item);document.body.append(f);play("step",.7,0,1.6);
+  f.animate([{transform:`translate(${x1}px,${y1}px) scale(.6)`},{transform:`translate(${(x1+x2)/2}px,${Math.max(y1,y2)+innerHeight*.28}px) scale(2.2) rotate(400deg)`},{transform:`translate(${x2}px,${y2}px) scale(1) rotate(720deg)`}],{duration:850,easing:"ease-in-out"}).onfinish=()=>{
+    f.remove();play(ITEMS[item][0],1);wobble(card(to));
+    const hit=el("div","fly",item==="💣"?"💥":item);document.body.append(hit);
+    hit.animate([{transform:`translate(${x2}px,${y2}px) scale(1)`,opacity:1},{transform:`translate(${x2}px,${y2+20}px) scale(2.4)`,opacity:0}],{duration:600}).onfinish=()=>hit.remove();
+    if(to===me){bang(item+" "+ITEMS[item][1]);wobble($("room"));navigator.vibrate?.([60,40,60])}
+  };
+}
+function openThrow(){
+  const others=order.filter(i=>i!==me);if(!others.length)return toast("Invite a friend first");
+  if(!others.includes(tTo))tTo=others[0];
+  show("chat",false);show("friend",false);show("voice",false);show("throwSheet",true);
+  const t=$("targets");t.innerHTML="";
+  for(const id of others){const b=el("button",id===tTo?"sel":"",players[id].a+" "+players[id].n);b.onclick=()=>{tTo=id;openThrow()};t.append(b)}
+  const box=$("items");box.innerHTML="";
+  for(const k of Object.keys(ITEMS)){const b=el("button","",k);b.onclick=async()=>{
+    if(Date.now()-lastThrow<1500)return toast("Wait a second");lastThrow=Date.now();show("throwSheet",false);
+    fb.push(R("chat"),await enc({id:me,n:myName,th:k,to:tTo,at:Date.now()})).catch(dbErr)};box.append(b)}
+}
+$("throwBtn").onclick=openThrow;$("tClose").onclick=()=>show("throwSheet",false);
+// everyone sees the same big moment
+function moments(prev,n){
+  if(!prev||prev.n!==n.n||prev.phase!=="play"||n.phase!=="play")return;
+  const who=players[prev.seats[prev.turn]]?.n||"Someone",m=n.msg||"";
+  if(m.startsWith("💥")){bang("💥 "+who+" CUT A TOKEN!");wobble($("room"));navigator.vibrate?.(120)}
+  else if(m.startsWith("🏠"))bang("🏠 "+who+" REACHED HOME!");
+  else if(m.startsWith("🪜"))bang("🪜 "+who+" CLIMBS UP!");
+  else if(m.startsWith("🐍")){bang("🐍 "+who+" GOT BITTEN!");wobble($("room"))}
+  else if(m.startsWith("⚠️"))bang("⚠️ CHECK!");
+  else if(m.startsWith("Three"))bang("😅 THREE SIXES!");
+  else if(n.rolls>prev.rolls&&n.die===6)bang("🔥 "+who+" GOT A SIX!");
+}
 
 /* ---------- 3D dice ---------- */
 const PIPS=[[4],[0,8],[0,4,8],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]];
@@ -816,7 +892,7 @@ function stepSnake(now){
     const h=hops[i];if(h){if(now-h.at<h.dur){busy=true;return}delete hops[i]}
     let q=shown[i]??target;if(q===target){shown[i]=q;return}
     const walkTo=Object.keys(JUMP).map(Number).find(a=>JUMP[a]===target&&a>q&&a-q<=6)??target;
-    const jump=q===walkTo||target<q||JUMP[q]===target,nx=jump?target:q+1;
+    const jump=q===walkTo||JUMP[q]===target||(target<q&&walkTo===target),nx=jump?target:q+1;
     shown[i]=nx;hops[i]={from:q,at:now,dur:jump?650:170};busy=true;
     if(!jump)sfx.hop();else if(target<q)sfx.hiss();else sfx.ladder();
   });
@@ -840,6 +916,7 @@ for(const [k,body] of Object.entries(PIECE_SVG)){const i=new Image();i.onload=()
 const flip=()=>S.seats[1]===me;
 const sqName=(c,r)=>flip()?"abcdefgh"[7-c]+(r+1):"abcdefgh"[c]+(8-r);
 const sqXY=n=>{const c="abcdefgh".indexOf(n[0]),r=8-n[1];return flip()?[7-c,7-r]:[c,r]};
+let slide={n:0,at:0};
 function drawChess(){
   const gm=chessOf(S);if(!gm)return;
   board("chess"+(flip()?1:0),8,g=>{for(let r=0;r<8;r++)for(let c=0;c<8;c++){g.fillStyle=(r+c)%2?"#6f8f4e":"#eef0d2";g.fillRect(c,r,1,1)}
@@ -850,7 +927,9 @@ function drawChess(){
   for(const row of gm.board())for(const p of row)if(p){
     const [c,r]=sqXY(p.square);
     if(p.type==="k"&&p.color===gm.turn()&&gm.inCheck())disc(ctx,c+.5,r+.5,.48,"#ff2d4f99");
-    const im=IMG[p.color==="w"?p.type.toUpperCase():p.type];if(im?.complete)ctx.drawImage(im,c+.04,r+.04,.92,.92);
+    const im=IMG[p.color==="w"?p.type.toUpperCase():p.type];if(!im?.complete)continue;
+    let x=c,y=r;const lm=S.moves.at(-1);if(lm&&lm[1]===p.square){const k=Math.min(1,(performance.now()-slide.at)/280),e=1-(1-k)**3,[fx,fy]=sqXY(lm[0]);x=fx+(c-fx)*e;y=fy+(r-fy)*e}
+    ctx.drawImage(im,x+.04,y+.04,.92,.92);
   }
   for(const m of hints){const [c,r]=sqXY(m.to);if(m.captured)disc(ctx,c+.5,r+.5,.45,null,"#0007",.08);else disc(ctx,c+.5,r+.5,.15,"#0006")}
 }
@@ -872,7 +951,7 @@ cv.addEventListener("pointerdown",e=>{
 const WEAP={pistol:{n:"Pistol",dmg:18,rate:.32,mag:12,rl:1.2,spd:70,pel:1,spread:.03,life:.8,res:999,snd:"pistol"},
   rifle:{n:"Rifle",dmg:12,rate:.12,mag:30,rl:1.5,spd:90,pel:1,spread:.08,life:.85,res:90,snd:"rifle"},
   shotgun:{n:"Shotgun",dmg:11,rate:.8,mag:6,rl:1.9,spd:65,pel:7,spread:.38,life:.36,res:18,snd:"shotgun"}};
-const ROUNDS=5,TO_WIN=3,SPAWN=[[10,10],[90,90],[10,90],[90,10]],ITEM_SPOTS=[[50,14],[50,86],[14,50],[86,50],[36,50],[64,50],[50,36],[50,64]];
+const BOTS=["#Rocky","#Tara","#Max"],isBot=id=>id?.[0]==="#",here=id=>isBot(id)||!!players[id],nameOf=id=>isBot(id)?"Bot "+id.slice(1):players[id]?.n||"",ROUNDS=5,TO_WIN=3,SPAWN=[[10,10],[90,90],[10,90],[90,10]],ITEM_SPOTS=[[50,14],[50,86],[14,50],[86,50],[36,50],[64,50],[50,36],[50,64]];
 // [x, y, width, depth, type]
 const OBS=[[43,43,14,14,"house"],[20,22,6,6,"crate"],[26,22,6,6,"crate"],[72,70,6,6,"crate"],[66,70,6,6,"crate"],[70,18,4,18,"wall"],[26,64,4,18,"wall"],
   [16,40,12,4,"wall"],[72,56,12,4,"wall"],[36,18,5,5,"rock"],[60,78,5,5,"rock"],[82,32,4,4,"barrel"],[14,66,4,4,"barrel"],[36,76,4,4,"barrel"],[60,20,4,4,"barrel"]];
@@ -886,15 +965,23 @@ function arenaStart(){A=null;inputs={};sim=null;lastEv=0;me3.init=false;stick=ai
 function arenaMsg(id,m){if(m.n!==S?.n||S.game!=="arena")return;if(m.i&&isHost())inputs[id]=m.i;if(m.a&&id===hostId())A=m.a}
 
 /* --- host simulation --- */
+function botInput(p){
+  const foe=sim.p.filter(q=>q!==p&&q.hp>0).sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0];if(!foe)return {};
+  const d=Math.hypot(foe.x-p.x,foe.y-p.y),see=d<34&&sees(p,foe);
+  if(sim.t>(p.think||0)){p.think=sim.t+.5+Math.random()*.6;p.side=Math.random()<.5?-1:1;p.off=(Math.random()-.5)*.35}
+  let a=Math.atan2(foe.y-p.y,foe.x-p.x);if(Math.hypot(p.x-50,p.y-50)>sim.r-5)a=Math.atan2(50-p.y,50-p.x);else if(see&&d<22)a+=p.side*1.7;
+  if(hit(p.x+Math.cos(a)*3,p.y+Math.sin(a)*3,1.8))a+=p.side*1.5;
+  return {mx:Math.cos(a)*.62,my:Math.sin(a)*.62,f:see&&Math.random()<.5,a:see?Math.atan2(foe.y-p.y,foe.x-p.x)+p.off:null};
+}
 function ev(k,o){sim.ev.push({i:++sim.eid,k,at:sim.t,...o})}
 function newRound(){
   sim.ph="count";sim.pt=0;sim.b=[];sim.items=[];sim.it=2;sim.r=75;
-  sim.p.forEach((p,k)=>Object.assign(p,{x:SPAWN[k][0],y:SPAWN[k][1],a:Math.atan2(50-SPAWN[k][1],50-SPAWN[k][0]),hp:players[p.id]?100:0,w:"pistol",am:12,res:999,rl:0,cd:0,dash:0,dcd:0,mv:0}));
+  sim.p.forEach((p,k)=>Object.assign(p,{x:SPAWN[k][0],y:SPAWN[k][1],a:Math.atan2(50-SPAWN[k][1],50-SPAWN[k][0]),hp:here(p.id)?100:0,w:"pistol",am:12,res:999,rl:0,cd:0,dash:0,dcd:0,mv:0}));
   ev("round",{n:sim.rd});
 }
 function initSim(){
-  sim={t:0,eid:Date.now()%1e7*100,ev:[],rd:A?.rd||1,score:{...(A?.score||{})},kills:{...(A?.kills||{})},p:S.seats.map(id=>({id,rN:0,dN:0}))};
-  S.seats.forEach(id=>{sim.score[id]??=0;sim.kills[id]??=0});newRound();
+  sim={t:0,eid:Date.now()%1e7*100,ev:[],rd:A?.rd||1,score:{...(A?.score||{})},kills:{...(A?.kills||{})},p:[...S.seats,...BOTS.slice(0,4-S.seats.length)].map(id=>({id,rN:0,dN:0}))};
+  sim.p.forEach(({id})=>{sim.score[id]??=0;sim.kills[id]??=0});newRound();
 }
 function reload(p){const W=WEAP[p.w];if(p.rl>0||p.am>=W.mag||p.res<=0)return;p.rl=W.rl;ev("reload",{o:p.id,x:p.x,y:p.y})}
 function shoot(p){
@@ -915,14 +1002,14 @@ function endRound(){
   if(w)sim.score[w]++;sim.ph="end";sim.pt=0;sim.rw=w;ev("rwin",{o:w});
 }
 function endMatch(){
-  const rank=Object.keys(sim.score).filter(i=>players[i]).sort((a,b)=>sim.score[b]-sim.score[a]||sim.kills[b]-sim.kills[a]);
+  const rank=Object.keys(sim.score).filter(here).sort((a,b)=>sim.score[b]-sim.score[a]||sim.kills[b]-sim.kills[a]);
   const [a,b]=rank,w=!a?"draw":b&&sim.score[a]===sim.score[b]&&sim.kills[a]===sim.kills[b]?"draw":a;
   sim.done=true;send({t:"win",w,score:sim.score,kills:sim.kills});
 }
 function simStep(dt){
   if(!sim)initSim();if(sim.done)return;
   sim.t+=dt;sim.pt+=dt;sim.ev=sim.ev.filter(e=>sim.t-e.at<1.2);
-  if(sim.p.filter(p=>players[p.id]).length<2)return endMatch();
+  if(!S.seats.some(id=>players[id]))return endMatch();
   if(sim.ph==="count"){if(sim.pt>=3.2){sim.ph="live";sim.pt=0;ev("fight",{})}}
   else if(sim.ph==="end"){if(sim.pt>=3.5){if(Math.max(...Object.values(sim.score))>=TO_WIN||sim.rd>=ROUNDS)return endMatch();sim.rd++;newRound()}}
   const live=sim.ph==="live";
@@ -931,8 +1018,8 @@ function simStep(dt){
     sim.it-=dt;if(sim.it<=0&&sim.items.length<4){sim.it=5;const free=ITEM_SPOTS.filter(([x,y])=>!sim.items.some(i=>i.x===x&&i.y===y)),[x,y]=free[Math.random()*free.length|0];sim.items.push({i:++sim.eid,x,y,k:["med","rifle","shotgun"][Math.random()*3|0]})}
   }
   for(const p of sim.p){
-    if(!players[p.id])p.hp=0;if(p.hp<=0)continue;
-    const i=inputs[p.id]||{};
+    if(!here(p.id))p.hp=0;if(p.hp<=0)continue;
+    const i=isBot(p.id)?botInput(p):inputs[p.id]||{};
     p.cd-=dt;p.dcd-=dt;p.dash-=dt;
     if(p.rl>0){p.rl-=dt;if(p.rl<=0){const W=WEAP[p.w],n=Math.min(W.mag-p.am,p.res);p.am+=n;if(p.res<999)p.res-=n}}
     const moving=!!(i.mx||i.my);
@@ -1038,7 +1125,7 @@ function clearWorld(){
 
 /* --- events: sound + effects --- */
 function onEvent(e){
-  const mine=e.o===me,d=e.x==null?0:Math.hypot(e.x-me3.x,e.y-me3.y),vol=Math.max(.12,1-d/80),name=players[e.o]?.n||"";
+  const mine=e.o===me,d=e.x==null?0:Math.hypot(e.x-me3.x,e.y-me3.y),vol=Math.max(.12,1-d/80),name=nameOf(e.o);
   if(e.k==="round"){shout("ROUND "+e.n,e.n>=ROUNDS?"v_final_round":"v_round_"+e.n)}
   else if(e.k==="fight")shout("FIGHT!","v_fight");
   else if(e.k==="rwin")shout(!e.o?"ROUND DRAW":mine?"YOU WIN THE ROUND!":name+" WINS THE ROUND",!e.o?"ting":mine?"v_you_win":"v_you_lose");
@@ -1077,7 +1164,7 @@ function arenaFrame(dt){
 }
 function hud(p){
   $("hRound").textContent="ROUND "+A.rd+"/"+ROUNDS+(A.ph==="count"?" · "+Math.max(1,Math.ceil(3.2-A.pt)):A.ph==="live"?" · "+Math.max(0,Math.ceil(90-A.pt)):"");
-  $("hScore").textContent=S.seats.map(i=>(players[i]?.n||"left")+" "+(A.score[i]||0)).join("  •  ");
+  $("hScore").textContent=A.p.map(p=>(nameOf(p.id)||"left")+" "+(A.score[p.id]||0)).join("  •  ");
   const alive=p&&p.hp>0;show("pad",!!alive);
   if(!p)return;
   $("hpFill").style.width=p.hp+"%";$("hpText").textContent=p.hp;
@@ -1100,7 +1187,7 @@ function render3D(dt){
     a.phase+=p.mv&&p.hp>0?dt*14:0;const sw=p.mv?Math.sin(a.phase)*.7:0;a.legs[0].rotation.z=sw;a.legs[1].rotation.z=-sw;
     a.barrel.scale.set(p.w==="pistol"?.6:p.w==="rifle"?1.3:1,p.w==="shotgun"?1.7:1,p.w==="shotgun"?1.7:1);
     a.flashT-=dt;a.flash.visible=a.flashT>0;
-    setTag(a,players[p.id]?.n||"",p.hp);
+    setTag(a,nameOf(p.id),p.hp);
   });
   const seen=new Set();
   for(const b of A.b){seen.add(b.i);let m=bulletM[b.i];if(!m){m=bulletM[b.i]=mesh(new T.BoxGeometry(2,.28,.28),new T.MeshBasicMaterial({color:0xfff2a0}),b.x-50,2.8,b.y-50,scene,false);m.userData={x:b.x,y:b.y,sx:b.x,sy:b.y};m.rotation.y=-Math.atan2(b.vy,b.vx)}
@@ -1142,7 +1229,7 @@ function draw(now=performance.now()){
   let busy=false;
   if(S.game==="ludo"){busy=stepTokens(now);drawLudo(now);busy=busy||(S.phase==="play"&&S.need&&S.seats[S.turn]===me)}
   else if(S.game==="snake"){busy=stepSnake(now);drawSnake(now)}
-  else if(S.game==="chess")drawChess();
+  else if(S.game==="chess"){if(S.moves.length!==slide.n)slide={n:S.moves.length,at:now};drawChess();busy=now-slide.at<300}
   
   return busy;
 }
